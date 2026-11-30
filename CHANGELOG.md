@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `drop_when_queue_full` option (`YABEDA_DATADOG_DROP_WHEN_QUEUE_FULL`, default `false`). When `true`, recording a metric never waits: if the queue is full or closed the metric is discarded, so it can't block the caller (e.g. in a forked process whose sender threads are gone). Drops are counted in `Worker#dropped_count` and logged on the first drop and every 1000th.
+
 ## 0.3.6 - 2021-10-19
 
 ### Fixed
