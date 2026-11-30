@@ -7,24 +7,43 @@ module Yabeda
   module Datadog
     # = Perform actions async
     class Worker
+      DROP_WARNING_INTERVAL = 1000
+
       def self.start(config)
         queue_size = config.queue_size
         num_threads = config.num_threads
-        Logging.instance.info("start worker; queue size: #{queue_size}; threads #{num_threads} ")
+        drop_when_full = config.drop_when_queue_full?
+        Logging.instance.info(
+          "start worker; queue size: #{queue_size}; threads #{num_threads}; drop when queue full: #{drop_when_full}",
+        )
 
         queue = SizedQueue.new(queue_size)
-        instance = new(queue)
+        instance = new(queue, drop_when_full: drop_when_full)
         instance.spawn_threads(num_threads)
         instance
       end
 
-      def initialize(queue)
+      attr_reader :dropped_count
+
+      def initialize(queue, drop_when_full: false)
         @queue = queue
         @threads = []
+        @drop_when_full = drop_when_full
+        @dropped_count = 0
       end
 
+      # By default this waits for room in the queue. With drop_when_full it never waits:
+      # when the queue is full or closed the action is discarded.
       def enqueue(action, payload)
-        queue.push([action, payload])
+        return queue.push([action, payload]) unless @drop_when_full
+
+        begin
+          queue.push([action, payload], true)
+          nil
+        rescue ThreadError, ClosedQueueError
+          record_drop(action)
+          nil
+        end
       end
 
       def spawn_threads(num_threads)
@@ -80,6 +99,15 @@ module Yabeda
       private
 
       attr_reader :queue, :threads, :logger
+
+      def record_drop(action)
+        @dropped_count += 1
+        return unless @dropped_count == 1 || (@dropped_count % DROP_WARNING_INTERVAL).zero?
+
+        Logging.instance.warn(
+          "queue is full or closed; dropped #{action} (#{@dropped_count} dropped so far, drop_when_queue_full)",
+        )
+      end
 
       def actions_left?
         !queue.empty?
